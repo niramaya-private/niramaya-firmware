@@ -6,6 +6,11 @@ device-protocol). Standard library only, so it runs anywhere with Python 3.8+.
   sim_device.py scan    "niramaya:patient:<token>"
   sim_device.py trigger "niramaya:patient:<token>"
   sim_device.py capture "niramaya:patient:<token>" report.txt
+  sim_device.py consult "niramaya:patient:<token>" "Start Augmentin 625 mg twice daily for 5 days." "Review after a week."
+
+`consult` starts a recording session and streams 16 kHz PCM16 chunks like the board's microphone would. Without a real
+microphone each sentence is carried as fake speech (the marker NIRAMAYA-SPEECH:), which the API's offline speech
+provider understands. The patient must have allowed recording in the QR.
 """
 import hashlib
 import hmac
@@ -49,11 +54,36 @@ def multipart(fields, filename, data):
     return parts, f"multipart/form-data; boundary={b}"
 
 
+def fake_speech(text, seconds=1.5):
+    return (b"NIRAMAYA-SPEECH:" + text.encode() + b"\x00").ljust(int(16000 * 2 * seconds), b"\x00")
+
+
+def consult(qr, sentences):
+    status, out = call("POST", "/api/hardware/consult-start", json.dumps({"qr_string": qr}).encode())
+    print(status, json.dumps(out))
+    if status >= 300:
+        return 1
+    cid, seq = out["data"]["consult_id"], 0
+    for text in sentences:
+        # one chunk with the speech plus four of silence completes a 5 chunk window on the server
+        for chunk in [fake_speech(text)] + [b"\x00" * 48000] * 4:
+            path = "/api/hardware/audio-chunk?consult_id=%s&seq=%d&rate=16000&fmt=pcm_s16le" % (cid, seq)
+            status, out = call("POST", path, chunk, "application/octet-stream")
+            if status >= 300:
+                print(status, json.dumps(out), "(stop recording)")
+                return 1
+            seq += 1
+        print("sent", seq, "chunks:", text[:60])
+    return 0
+
+
 def main(argv):
-    if len(argv) < 3 or argv[1] not in ("scan", "trigger", "capture"):
+    if len(argv) < 3 or argv[1] not in ("scan", "trigger", "capture", "consult"):
         print(__doc__)
         return 2
     cmd, qr = argv[1], argv[2]
+    if cmd == "consult":
+        return consult(qr, argv[3:] or ["Start Dolo 650 mg thrice daily after food for 3 days."])
     if cmd == "scan":
         status, out = call("POST", "/api/hardware/qr-scan", json.dumps({"qr_string": qr}).encode())
     elif cmd == "trigger":

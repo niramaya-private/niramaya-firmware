@@ -1,4 +1,4 @@
+.pio/
+.vscode/
+include/secrets.h
 .DS_Store
-.env
-.env.*
-!.env.example

@@ -1,0 +1,1 @@
+{ "name": "niramaya_core", "version": "0.10.0", "description": "Signing and QR rules shared with the API. Pure C++, builds on a Mac too.", "build": { "flags": ["-std=gnu++17"] } }
